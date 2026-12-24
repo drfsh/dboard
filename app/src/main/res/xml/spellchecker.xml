@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<spell-checker xmlns:android="http://schemas.android.com/apk/res/android"
+    android:label="@string/spell_checker_name"
+    android:settingsActivity="com.therafsh.dboard.MainActivity">
+    <subtype android:label="@string/subtype_en_us" android:subtypeLocale="en" />
+    <subtype android:label="@string/subtype_en_us" android:subtypeLocale="en_US" />
+    <subtype android:label="@string/subtype_en_us" android:subtypeLocale="en_GB" />
+    <subtype android:label="@string/subtype_en_us" android:subtypeLocale="en_AU" />
+    <subtype android:label="@string/subtype_en_us" android:subtypeLocale="en_CA" />
+    <subtype android:label="@string/subtype_en_us" android:subtypeLocale="en_IN" />
+    <subtype android:label="@string/subtype_fa" android:subtypeLocale="fa" />
+    <subtype android:label="@string/subtype_fa" android:subtypeLocale="fa_IR" />
+</spell-checker>

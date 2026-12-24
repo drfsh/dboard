@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">dboard</string>
+    <string name="ime_name" translatable="false">dboard keyboard</string>
+    <string name="subtype_en_us" translatable="false">English (US)</string>
+    <string name="subtype_fa" translatable="false">فارسی</string>
+    <string name="spell_checker_name" translatable="false">dboard spell checker</string>
+
+    <!-- voice typing is Persian only, so these keyboard texts are Persian whatever the phone's language -->
+    <string name="voice_preparing" translatable="false">آماده می‌شود…</string>
+    <string name="voice_listening" translatable="false">بگویید، می‌شنوم</string>
+    <string name="voice_finishing" translatable="false">دارم می‌نویسم…</string>
+    <string name="voice_permission" translatable="false">برای تایپ صوتی، اجازه‌ی میکروفون لازم است</string>
+    <string name="voice_mic_error" translatable="false">میکروفون در دسترس نیست</string>
+    <string name="voice_model_error" translatable="false">تبدیل گفتار به متن انجام نشد</string>
+    <string name="voice_preparing_en" translatable="false">Getting ready…</string>
+    <string name="voice_listening_en" translatable="false">Listening…</string>
+    <string name="voice_finishing_en" translatable="false">Finishing…</string>
+    <string name="voice_permission_en" translatable="false">Voice typing needs the microphone</string>
+    <string name="voice_mic_error_en" translatable="false">The microphone isn\'t available</string>
+    <string name="voice_model_error_en" translatable="false">Voice typing didn\'t work</string>
+
+    <!-- emoji keyboard (the headers follow the phone's language, like iOS) -->
+    <string name="emoji_search">Search Emoji</string>
+    <string name="emoji_frequently_used">Frequently Used</string>
+    <string name="emoji_smileys">Smileys &amp; People</string>
+    <string name="emoji_animals">Animals &amp; Nature</string>
+    <string name="emoji_food">Food &amp; Drink</string>
+    <string name="emoji_activity">Activity</string>
+    <string name="emoji_travel">Travel &amp; Places</string>
+    <string name="emoji_objects">Objects</string>
+    <string name="emoji_symbols">Symbols</string>
+    <string name="emoji_flags">Flags</string>
+</resources>

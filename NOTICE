@@ -1,0 +1,26 @@
+dboard — third-party material
+
+* Inter typeface (res/font/inter.ttf) — Copyright The Inter Project Authors, SIL Open Font License 1.1
+  (app/src/main/assets/licenses/Inter-OFL.txt). Used as the on-screen typeface; swap it for any font you like.
+* Word list (assets/words.txt) — derived from SymSpell's frequency_dictionary_en_82_765 (MIT,
+  https://github.com/wolfgarbe/SymSpell, assets/licenses/SymSpell-MIT.txt).
+* Next-word table (assets/bigrams.txt) — derived from Peter Norvig's count_2w.txt (MIT licensed data,
+  https://norvig.com/ngrams/), filtered to the 30,000 most frequent words.
+* Vazirmatn typeface (res/font/vazirmatn.ttf) — Copyright The Vazirmatn Project Authors, SIL Open Font License 1.1
+  (app/src/main/assets/licenses/Vazirmatn-OFL.txt). Optional Persian on-screen typeface (the default is the phone's own font).
+* Persian word list (assets/words_fa.txt) — derived from the "fa_50k" frequency list of hermitdave/FrequencyWords
+  (https://github.com/hermitdave/FrequencyWords, built from OpenSubtitles), licensed CC BY-SA 4.0
+  (https://creativecommons.org/licenses/by-sa/4.0/). The derived list (normalised spelling, log-scaled frequencies) is shared under the same licence.
+* Persian n-gram table (assets/ngrams_fa.bin) — counts of which word follows one or two words, computed with tools/lexicon/build_fa.py from
+  the first ~2.5 million lines of the OPUS OpenSubtitles "fa" corpus (https://opus.nlpl.eu/OpenSubtitles/, Lison & Tiedemann 2016); the last 20,000 lines are held out
+  for testing. Only the most frequent followers of common words are kept, as quantised counts; the corpus text itself is not distributed.
+* Persian names list (assets/names_fa.txt) — cities, countries, given names and brands written for this project (facts, no third-party list).
+* Emoji list (assets/emoji.txt, built by tools/emoji/build_emoji.py) — English names from Unicode emoji-test.txt 15.0 (Unicode License v3,
+  app/src/main/assets/licenses/Unicode-3.0.txt); names of newer emoji and the extra English and Persian search words were written for this project.
+  Categories, order, skin-tone variants and the default "Frequently Used" list were observed on the iOS 26.5 Simulator. Emoji are drawn with the
+  phone's own emoji font.
+* Voice typing — Vosk (vosk-android 0.3.75, https://github.com/alphacep/vosk-api) and the models vosk-model-small-fa-0.42 (Persian, as
+  in the Rasa app) and vosk-model-small-en-us-0.15 (English) (assets/stt/, https://alphacephei.com/vosk/models), all Apache License 2.0,
+  and JNA 5.18.1 (used under its Apache License 2.0 option); the licence text is in app/src/main/assets/licenses/Apache-2.0.txt.
+* Key geometry, colours and motion timing were measured from the iOS Simulator for reference only; no Apple
+  fonts, symbols, sounds, emoji art or other Apple resources are included. Icons are original vector drawings.

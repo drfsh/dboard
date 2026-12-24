@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="emoji_search">جستجوی ایموجی</string>
+    <string name="emoji_frequently_used">پرکاربردها</string>
+    <string name="emoji_smileys">شکلک‌ها و آدم‌ها</string>
+    <string name="emoji_animals">حیوانات و طبیعت</string>
+    <string name="emoji_food">خوردنی و نوشیدنی</string>
+    <string name="emoji_activity">فعالیت‌ها</string>
+    <string name="emoji_travel">سفر و مکان‌ها</string>
+    <string name="emoji_objects">اشیا</string>
+    <string name="emoji_symbols">نمادها</string>
+    <string name="emoji_flags">پرچم‌ها</string>
+</resources>
