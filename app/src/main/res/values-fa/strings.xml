@@ -10,4 +10,42 @@
     <string name="emoji_objects">اشیا</string>
     <string name="emoji_symbols">نمادها</string>
     <string name="emoji_flags">پرچم‌ها</string>
+
+    <!-- the held globe key's menu and the clipboard history -->
+    <string name="menu_clipboard">کلیپ‌بورد</string>
+    <string name="menu_settings">تنظیمات کیبورد</string>
+    <string name="menu_change_keyboard">تغییر کیبورد</string>
+    <string name="clipboard_title">کلیپ‌بورد</string>
+    <string name="clipboard_clear">پاک کردن همه</string>
+    <string name="clipboard_clear_confirm">برای پاک شدن دوباره بزنید</string>
+    <string name="clipboard_empty">متن‌هایی که کپی می‌کنید اینجا می‌آیند.</string>
+    <string name="clipboard_off">تاریخچه‌ی کلیپ‌بورد خاموش است. از تنظیمات کیبورد روشنش کنید.</string>
+    <string name="clipboard_now">همین حالا</string>
+
+    <!-- the translator -->
+    <string name="menu_translate">مترجم</string>
+    <string name="translate_hint">برای ترجمه اینجا بنویسید</string>
+    <string name="translate_offline">اتصال به مترجم برقرار نشد</string>
+    <string name="translate_quota">سهمیهٔ رایگان ترجمهٔ امروز تمام شد</string>
+    <string name="translate_failed">ترجمه انجام نشد</string>
+    <string name="translate_too_long">متن خیلی طولانی است</string>
+
+    <!-- text shortcuts -->
+    <string name="menu_shortcuts">متن‌های آماده</string>
+    <string name="shortcuts_title">متن‌های آماده</string>
+    <string name="shortcuts_about">کلمهٔ کوتاه را که بنویسید، متن کاملش در نوار بالای کیبورد پیشنهاد می‌شود؛ رویش بزنید تا جایگزین شود. پاک‌کن بلافاصله بعد از آن، کلمهٔ کوتاه را برمی‌گرداند. متن‌ها فقط روی همین گوشی می‌مانند. رمز عبور اینجا نگه ندارید.</string>
+    <string name="shortcuts_add">متن تازه</string>
+    <string name="shortcuts_edit">ویرایش متن</string>
+    <string name="shortcuts_empty">هنوز متنی ندارید. مثلاً «آدرسم» برای آدرس کامل شما.</string>
+    <string name="shortcuts_trigger">کلمهٔ کوتاه، مثلاً آدرسم</string>
+    <string name="shortcuts_text">متن کامل</string>
+    <string name="shortcuts_save">ذخیره</string>
+    <string name="shortcuts_cancel">لغو</string>
+    <string name="shortcuts_delete">حذف</string>
+    <string name="shortcuts_delete_confirm">برای حذف دوباره بزنید</string>
+    <string name="shortcuts_short">دست‌کم دو حرف بنویسید</string>
+    <string name="shortcuts_one_word">یک کلمه و بدون فاصله باشد</string>
+    <string name="shortcuts_taken">این کلمه را قبلاً ساخته‌اید</string>
+    <string name="shortcuts_no_text">متن کامل را بنویسید</string>
+    <string name="shortcuts_not_saved">ذخیره نشد</string>
 </resources>

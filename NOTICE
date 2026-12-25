@@ -20,7 +20,8 @@ dboard — third-party material
   Categories, order, skin-tone variants and the default "Frequently Used" list were observed on the iOS 26.5 Simulator. Emoji are drawn with the
   phone's own emoji font.
 * Voice typing — Vosk (vosk-android 0.3.75, https://github.com/alphacep/vosk-api) and the models vosk-model-small-fa-0.42 (Persian, as
-  in the Rasa app) and vosk-model-small-en-us-0.15 (English) (assets/stt/, https://alphacephei.com/vosk/models), all Apache License 2.0,
+  in the Rasa app) and vosk-model-small-en-us-0.15 (English) (not included; downloaded by
+  the user from https://alphacephei.com/vosk/models), all Apache License 2.0,
   and JNA 5.18.1 (used under its Apache License 2.0 option); the licence text is in app/src/main/assets/licenses/Apache-2.0.txt.
 * Key geometry, colours and motion timing were measured from the iOS Simulator for reference only; no Apple
   fonts, symbols, sounds, emoji art or other Apple resources are included. Icons are original vector drawings.

@@ -15,6 +15,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
+import android.text.TextPaint
 import android.util.SparseArray
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -22,7 +23,12 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowInsets
 import com.therafsh.dboard.Lang
+import com.therafsh.dboard.stt.SpeechModel
 import com.therafsh.dboard.R
+import com.therafsh.dboard.engine.KeyTarget
+import com.therafsh.dboard.engine.SmartKeys
+import com.therafsh.dboard.clipboard.ClipboardStore
+import com.therafsh.dboard.translate.Translator
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
@@ -38,7 +44,8 @@ class KeyboardView(context: Context) : View(context) {
 
     interface Listener {
         /** [smart]: the text comes from a plain key tap (smart punctuation may curl it); false for long-press picks */
-        fun onText(text: String, smart: Boolean = true)
+        /** [tap]: the touch of a letter key that typed it, null when it came some other way (a long-press panel, a slide) */
+        fun onText(text: String, smart: Boolean = true, tap: SmartKeys.Tap? = null)
         fun onSpace()
         fun onDelete(repeat: Boolean, wordWise: Boolean)
         fun onReturn()
@@ -50,14 +57,21 @@ class KeyboardView(context: Context) : View(context) {
         fun onSuggestionTap(slot: Int)
         fun onPageChanged(page: Page)
         fun onShiftChanged(shift: Shift)
-        /** the globe key: [longPress] = show the keyboard picker, otherwise switch to the next language */
-        fun onLanguage(longPress: Boolean)
+        /** the globe key: switch to the next language */
+        fun onLanguage()
+        /** chosen in the menu of the held globe key */
+        fun onMenuItem(item: MenuItem)
+        /** a text chosen in the clipboard history (typed as it is) */
+        fun onClipPicked(text: String)
+        /** the translation's direction was tapped */
+        fun onTranslateSwap()
+        fun onTranslateClose()
     }
 
     enum class Shift { OFF, ON, LOCK }
 
-    /** what the keyboard shows: the keys, the emoji keyboard, or the emoji search (field and results above the keys) */
-    enum class Mode { LETTERS, EMOJI, SEARCH }
+    /** what the keyboard shows: the keys, the emoji keyboard, the emoji search (field and results above the keys), or the clipboard history */
+    enum class Mode { LETTERS, EMOJI, SEARCH, CLIPBOARD }
 
     var listener: Listener? = null
     var theme: Theme = Theme.LIGHT
@@ -127,13 +141,66 @@ class KeyboardView(context: Context) : View(context) {
         private set
 
     /** voice typing: the bar shows its state and the dock microphone turns into the stop button */
-    enum class Voice { OFF, PREPARING, LISTENING, FINISHING }
+    /** OFFER and DOWNLOADING: the language's model is not on the phone yet */
+    enum class Voice { OFF, OFFER, DOWNLOADING, PREPARING, LISTENING, FINISHING }
     var voice = Voice.OFF
         private set
+    var voicePercent = 0
+        set(v) { if (field != v) { field = v; if (voice == Voice.DOWNLOADING) invalidate() } }
+    val hasBar: Boolean get() = layout.hasBar
     private var voiceTarget = 0f
     private var voiceLevel = 0f
     private var voiceFrameAt = 0L
     private val panel = EmojiPanel(this)
+    /** the emoji keyboard or its search is showing */
+    private val emojiMode get() = mode == Mode.EMOJI || mode == Mode.SEARCH
+    private val clips = ClipboardPanel(this)
+    private val menu = GlobeMenu(this)
+    private val translateBar = TranslateBar(this)
+    /** the menu offers the translator (not in password fields) */
+    var canTranslate = true
+    /** the translator's strip is above the suggestions */
+    private val stripOn get() = mode == Mode.LETTERS && !layout.isPad && translateBar.translator != null
+    /** a copied number offered above a number pad, which has no suggestions; the strip stays until the field is left */
+    private var padOffer: String? = null
+    private var padStrip = false
+    private var padPressed = false
+
+    fun setPadOffer(label: String?) {
+        if (label == padOffer) return
+        padOffer = label
+        if (label != null && !padStrip) { padStrip = true; if (layout.isPad) { rebuild(); requestLayout() } }
+        invalidate()
+    }
+
+    fun closePadStrip() {
+        padOffer = null
+        if (padStrip) { padStrip = false; rebuild(); requestLayout() }
+    }
+
+    private fun onPadOffer(y: Float) = padStrip && layout.isPad && padOffer != null && y in headroomPx.toFloat()..originPx + 12f * s
+
+    private fun drawPadOffer(c: Canvas, t: Theme) {
+        val text = padOffer ?: return
+        val p = uiPaint(text, 18f, t.keyGlyph)
+        p.textAlign = Paint.Align.CENTER
+        val cy = headroomPx + (PAD_STRIP / 2f + 6f) * s
+        val half = p.measureText(text) / 2f + 20f * s
+        path.reset()
+        Smooth.addRect(path, width / 2f - half, cy - 17f * s, width / 2f + half, cy + 17f * s, 17f * s, 0f)
+        fill.shader = null
+        // like the key caps: with glass it replaces the container's tint
+        val g = glassOf(t)
+        fill.color = if (padPressed) g?.keyPressed ?: t.keyFillPressed else g?.key ?: t.keyFill
+        if (g != null) fill.xfermode = SRC_MODE
+        c.drawPath(path, fill)
+        fill.xfermode = null
+        val m = p.fontMetrics
+        c.drawText(text, width / 2f, cy - (m.ascent + m.descent) / 2f, p)
+    }
+
+    /** new copies are being recorded (only what an empty history says depends on it) */
+    var clipboardOn = true
     private var tracker: VelocityTracker? = null
 
     private val inter = resources.getFont(R.font.inter)
@@ -228,9 +295,13 @@ class KeyboardView(context: Context) : View(context) {
         var voiceBar = false
         var key: Key? = null
         var barSlot = -1
+        var padOffer = false
         var down = 0L
         var downX = 0f
         var downY = 0f
+        /** the key under the finger, which [key] is not when a likelier neighbour was chosen; and the choice, for learning */
+        var hit: Key? = null
+        var tap: SmartKeys.Tap? = null
         var accent = false
         var accentMoved = false
         var trackpad = false
@@ -239,7 +310,6 @@ class KeyboardView(context: Context) : View(context) {
         var repeats = 0
         var lp: Runnable? = null
         var rep: Runnable? = null
-        var longFired = false
     }
 
     private val ptrs = SparseArray<Ptr>()
@@ -271,7 +341,7 @@ class KeyboardView(context: Context) : View(context) {
         this.returnKind = ret
         if (variant == Variant.NUMBER_PAD || variant == Variant.PHONE_PAD || variant == Variant.DECIMAL_PAD) {
             page = Page.ALPHA
-            panel.reset()
+            panel.reset(); clips.reset(); menu.close()
             mode = Mode.LETTERS
         }
         rebuild(); requestLayout(); invalidate()
@@ -285,6 +355,36 @@ class KeyboardView(context: Context) : View(context) {
         panel.open()
         mode = Mode.EMOJI
         rebuild(); requestLayout(); invalidate()
+    }
+
+    /** Shows the clipboard history in place of the letters. */
+    fun showClipboard(store: ClipboardStore) {
+        if (layout.isPad) return
+        resetTouches()
+        clips.store = store
+        clips.open()
+        mode = Mode.CLIPBOARD
+        rebuild(); requestLayout(); invalidate()
+    }
+
+    /** Shows the strip of [t] above the letters (null: takes it away). */
+    fun setTranslator(t: Translator?) {
+        resetTouches()
+        translateBar.translator = t
+        rebuild(); requestLayout(); invalidate()
+    }
+
+    /** the clipboard history has changed */
+    fun clipboardChanged() { if (mode == Mode.CLIPBOARD) clips.changed() }
+
+    /** a paint for the texts of the menu and the clipboard, in the typeface that suits [text] */
+    internal fun uiPaint(text: String, sizePt: Float, color: Int): TextPaint {
+        val fa = SlotLabel.isArabic(text)
+        return TextPaint(if (fa) faBarText else barText).apply {
+            textAlign = Paint.Align.LEFT
+            textSize = if (fa) faSz(sizePt * s) else sizePt * s
+            this.color = color
+        }
     }
 
     /** Back to the letter keys (does nothing if they are showing). */
@@ -307,7 +407,7 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     /** the open skin-tone panel in view pixels, or null: it has to stay touchable where it reaches above the keyboard */
-    fun popoverBounds(): RectF? = if (mode == Mode.LETTERS) null else panel.popoverBounds()
+    fun popoverBounds(): RectF? = if (emojiMode) panel.popoverBounds() else null
 
     internal fun popoverChanged() { requestLayout(); invalidate() }
 
@@ -328,7 +428,8 @@ class KeyboardView(context: Context) : View(context) {
         multiLang = multi
         page = Page.ALPHA
         // the globe of the emoji keyboard leads to the next language's letters; a search carries on in the new language
-        if (mode == Mode.EMOJI) { panel.reset(); mode = Mode.LETTERS }
+        if (mode == Mode.EMOJI || mode == Mode.CLIPBOARD) { panel.reset(); clips.reset(); mode = Mode.LETTERS }
+        menu.close()
         pressedKeys.clear(); calloutKey = null; accentKey = null
         val now = SystemClock.uptimeMillis()
         for (sl in slots) sl.setText("", now, SlotLabel.Mode.TYPE, barText)
@@ -435,18 +536,28 @@ class KeyboardView(context: Context) : View(context) {
         } else {
             Layouts.build(page, variant, returnKind, designW, lang, multiLang)
         }
+        findLetterKeys()
+        smartKeys?.landscape = isLandscape(w)
         // in landscape the emoji keyboard is no taller than the letters
         val compact = isLandscape(w)
-        shiftPt = if (mode == Mode.SEARCH || mode == Mode.EMOJI && !compact) EmojiPanel.EXTRA_TOP else 0f
+        shiftPt = when {
+            mode == Mode.SEARCH || mode == Mode.EMOJI && !compact -> EmojiPanel.EXTRA_TOP
+            stripOn -> TranslateBar.HEIGHT
+            padStrip && layout.isPad -> PAD_STRIP
+            else -> 0f
+        }
         // the emoji keyboard's skin-tone panels can reach far above it, as far as the screen allows
         var head = HEADROOM_PT * s
-        if (mode != Mode.LETTERS) {
+        if (emojiMode) {
             val room = resources.displayMetrics.heightPixels * 0.9f - frameHeightPx()
             head = max(head, min(HEADROOM_EMOJI_PT * s, room))
         }
         headroomPx = head.toInt()
         originPx = headroomPx + shiftPt * s
         panel.setGeometry(s, headroomPx.toFloat(), designW, compact)
+        translateBar.setGeometry(s, headroomPx.toFloat(), designW)
+        clips.setGeometry(s, headroomPx.toFloat(), designW, rowsEndPt() + 2f)
+        menu.setGeometry(s, originPx, rowsEndPt() + 2f)   // it ends where the dock's touch zones begin
         keyPaths = Array(layout.keys.size) { i ->
             val k = layout.keys[i]
             val p = Path()
@@ -534,6 +645,8 @@ class KeyboardView(context: Context) : View(context) {
         when (mode) {
             Mode.LETTERS -> {
                 if (voice == Voice.LISTENING) stepVoiceLevel(now)
+                if (stripOn) translateBar.draw(c, t)
+                if (padStrip && layout.isPad) drawPadOffer(c, t)
                 if (layout.hasBar) if (voice != Voice.OFF) drawVoiceBar(c, t, now) else drawBar(c, t, now)
                 drawKeys(c, t)
                 drawBottomIcons(c, t)
@@ -554,17 +667,27 @@ class KeyboardView(context: Context) : View(context) {
                 drawOverlays(c, t)
                 panel.drawPopover(c, t)
             }
+            Mode.CLIPBOARD -> {
+                animating = clips.draw(c, t, glassOf(t))
+                drawBottomIcons(c, t)
+            }
         }
+        if (menu.open) { containerPath(); menu.draw(c, t, path) }
         if (animating) postInvalidateOnAnimation()
+    }
+
+    /** puts the keyboard's outline into [path] */
+    private fun containerPath() {
+        path.reset()
+        val rb = if (bottomRadiusPx > 0f) bottomRadiusPx else 0f
+        Smooth.addRect(path, 0f, headroomPx.toFloat(), width.toFloat(), height.toFloat(), 27f * s, 27f * s, rb, rb, 0.8f)
     }
 
     private fun drawContainer(c: Canvas, t: Theme) {
         val top = headroomPx.toFloat()
         val bottom = height.toFloat()
         val u = s / 3f   // one pixel of the 3 px/pt reference rendering
-        path.reset()
-        val rb = if (bottomRadiusPx > 0f) bottomRadiusPx else 0f
-        Smooth.addRect(path, 0f, top, width.toFloat(), bottom, 27f * s, 27f * s, rb, rb, 0.8f)
+        containerPath()
         val g = glassOf(t)
         fill.shader = null
         fill.color = g?.container ?: t.background
@@ -602,7 +725,7 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun drawBar(c: Canvas, t: Theme, now: Long) {
-        val top = headroomPx.toFloat()
+        val top = originPx
         val w = width.toFloat()
         // pill (autocorrect candidate) and pressed highlight
         val g = glassOf(t)
@@ -640,25 +763,40 @@ class KeyboardView(context: Context) : View(context) {
         voiceLevel += (voiceTarget - voiceLevel) * (1f - exp(-dt / tau))
     }
 
+    /** what the voice bar says, in the language of the keys */
+    fun voiceLabel(): String {
+        val fa = layout.lang == Lang.FA
+        // the digits of the keyboard's language, whatever the phone's is
+        val locale = if (fa) FA_LOCALE else java.util.Locale.US
+        return when (voice) {
+            Voice.OFFER -> resources.getString(if (fa) R.string.voice_offer else R.string.voice_offer_en)
+                .format(locale, SpeechModel.source(layout.lang).megabytes)
+            Voice.DOWNLOADING -> resources.getString(if (fa) R.string.voice_downloading else R.string.voice_downloading_en)
+                .format(locale, voicePercent)
+            Voice.PREPARING -> resources.getString(if (fa) R.string.voice_preparing else R.string.voice_preparing_en)
+            Voice.FINISHING -> resources.getString(if (fa) R.string.voice_finishing else R.string.voice_finishing_en)
+            else -> resources.getString(if (fa) R.string.voice_listening else R.string.voice_listening_en)
+        }
+    }
+
     /** in place of the suggestions while dictating: what is going on, and little bars that move with the voice */
     private fun drawVoiceBar(c: Canvas, t: Theme, now: Long) {
         val w = width.toFloat()
         val fa = layout.lang == Lang.FA
-        val label = resources.getString(
-            when (voice) {
-                Voice.PREPARING -> if (fa) R.string.voice_preparing else R.string.voice_preparing_en
-                Voice.FINISHING -> if (fa) R.string.voice_finishing else R.string.voice_finishing_en
-                else -> if (fa) R.string.voice_listening else R.string.voice_listening_en
-            },
-        )
+        val label = voiceLabel()
         val paint = barPaintScaled(label)
+        if (voice == Voice.OFFER || voice == Voice.DOWNLOADING) {
+            paint.color = if (voice == Voice.OFFER) t.blue else t.suggestion
+            c.drawText(label, w / 2f, originPx + BAR_BASE * s + (if (fa) faLift(FA_BAR_GLYPH * s) else 0f), paint)
+            return
+        }
         paint.color = t.suggestion
         val textW = paint.measureText(label)
         val barsW = (VOICE_BARS.size * 3f + (VOICE_BARS.size - 1) * 3f) * s
         val gap = 10f * s
         val left = (w - textW - gap - barsW) / 2f
-        val cy = headroomPx + (BAR_BASE - 5.5f) * s
-        c.drawText(label, left + textW / 2f, headroomPx + BAR_BASE * s + (if (fa) faLift(FA_BAR_GLYPH * s) else 0f), paint)
+        val cy = originPx + (BAR_BASE - 5.5f) * s
+        c.drawText(label, left + textW / 2f, originPx + BAR_BASE * s + (if (fa) faLift(FA_BAR_GLYPH * s) else 0f), paint)
         fill.shader = null
         fill.color = withAlpha(t.blue, if (voice == Voice.LISTENING) 255 else 120)
         var x = left + textW + gap
@@ -911,7 +1049,7 @@ class KeyboardView(context: Context) : View(context) {
         if (layout.showGlobe) Icons.draw(c, Icon.GLOBE, fx(42.5f), fy(295.0f), s, col, t.background, t.dark)
         // iOS 26.5 fills the dark-theme microphone only beside the single-language emoji button, not beside the globe
         if (layout.showMic) {
-            if (voice != Voice.OFF && mode == Mode.LETTERS) drawVoiceMic(c, t)
+            if (voice >= Voice.PREPARING && mode == Mode.LETTERS) drawVoiceMic(c, t)
             else Icons.draw(c, Icon.MIC, fx(designW - 42.7f), fy(294.0f), s, col, t.background, t.dark && !multiLang)
         }
     }
@@ -1156,7 +1294,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun barSlotAt(xPx: Float, yPx: Float): Int {
         if (!layout.hasBar) return -1
-        val yp = (yPx - headroomPx) / s
+        val yp = (yPx - originPx) / s
         if (yp < 0f || yp >= Layouts.BAR_H + 4f) return -1
         return (xPx / width * 3f).toInt().coerceIn(0, 2)
     }
@@ -1173,7 +1311,7 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        // flicks of the emoji grid need the finger's speed
+        // flicks of the emoji grid and the clipboard list need the finger's speed
         if (e.actionMasked == MotionEvent.ACTION_DOWN && mode != Mode.LETTERS) {
             tracker?.recycle()
             tracker = VelocityTracker.obtain()
@@ -1195,6 +1333,9 @@ class KeyboardView(context: Context) : View(context) {
                 val ids = IntArray(ptrs.size()) { ptrs.keyAt(it) }
                 for (id in ids) up(id, 0f, 0f, true)
                 panel.cancelAll()
+                clips.reset()
+                translateBar.reset()
+                menu.close()
                 invalidate()
             }
         }
@@ -1211,10 +1352,18 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun down(id: Int, x: Float, y: Float) {
-        if (mode != Mode.LETTERS && panel.claims(x, y)) { panel.down(id, x, y); return }
+        if (menu.open) { menu.down(id, x, y); return }
+        if (emojiMode && panel.claims(x, y)) { panel.down(id, x, y); return }
+        if (mode == Mode.CLIPBOARD && clips.claims(y)) { clips.down(id, x, y); return }
+        if (stripOn && translateBar.claims(y)) { translateBar.down(id, x); return }
         val p = Ptr(id)
         p.down = SystemClock.uptimeMillis(); p.downX = x; p.downY = y; p.lastX = x; p.lastY = y
         ptrs.put(id, p)
+        if (mode == Mode.LETTERS && onPadOffer(y)) {
+            p.padOffer = true; padPressed = true
+            feedback(); invalidate()
+            return
+        }
         val slot = if (mode == Mode.LETTERS) barSlotAt(x, y) else -1
         if (slot >= 0 && voice != Voice.OFF) {   // the voice bar: a tap on it finishes, like the microphone
             p.voiceBar = true
@@ -1229,12 +1378,14 @@ class KeyboardView(context: Context) : View(context) {
             p.key = Key(icon, "", 0f, 0f, 0f, 0f)
             feedback()
             if (icon == KeyKind.LANG) {
-                val r = Runnable { p.lp = null; p.longFired = true; feedback(true); listener?.onLanguage(true) }
+                val r = Runnable { p.lp = null; ptrs.remove(id); feedback(true); menu.show(id, x, y) }
                 p.lp = r; postDelayed(r, LONG_PRESS_MS)
             }
             return
         }
-        val k = (if (mode == Mode.EMOJI) null else hitKey(x, y)) ?: return
+        val k0 = (if (mode == Mode.EMOJI || mode == Mode.CLIPBOARD) null else hitKey(x, y)) ?: return
+        val k = likelierKey(p, k0, x, y)
+        p.hit = k0
         p.key = k
         pressedKeys.add(k)
         feedback()
@@ -1261,6 +1412,43 @@ class KeyboardView(context: Context) : View(context) {
             else -> {}
         }
         invalidate()
+    }
+
+    /** picks the letter that was meant when the finger is near the edge of two letter keys; see [SmartKeys] */
+    var smartKeys: SmartKeys? = null
+    private var letterKeys: List<Pair<KeyTarget, Key>> = emptyList()
+    private var letterTargets: List<KeyTarget> = emptyList()
+
+    private fun findLetterKeys() {
+        val rowStep = Layouts.ROW_TOPS[1] - Layouts.ROW_TOPS[0]
+        letterKeys = if (page != Page.ALPHA || layout.isPad) emptyList() else layout.keys.filter {
+            it.kind == KeyKind.CHAR && it.label.length == 1 && it.label[0].isLetter()
+        }.map { KeyTarget(it.label[0], it.cx, it.cy, it.w + Layouts.G, rowStep) to it }
+        letterTargets = letterKeys.map { it.first }
+    }
+
+    private val letterMaps = HashMap<String, List<KeyTarget>>()
+
+    /** where the letters of [l]'s layout are on a keyboard as wide as this one, showing or not */
+    fun lettersOf(l: Lang): List<KeyTarget> = letterMaps.getOrPut(l.code + designW) {
+        val rowStep = Layouts.ROW_TOPS[1] - Layouts.ROW_TOPS[0]
+        Layouts.build(Page.ALPHA, Variant.DEFAULT, ReturnKind.DEFAULT, designW, l, true).keys
+            .filter { it.kind == KeyKind.CHAR && it.label.length == 1 && it.label[0].isLetter() }
+            .map { KeyTarget(it.label[0], it.cx, it.cy, it.w + Layouts.G, rowStep) }
+    }
+
+    private fun likelierKey(p: Ptr, hit: Key, x: Float, y: Float): Key {
+        val smart = smartKeys ?: return hit
+        if (mode != Mode.LETTERS) return hit
+        val t = letterKeys.firstOrNull { it.second === hit }?.first ?: return hit
+        // two thumbs: the letter before this one is still held down and not in the text yet
+        val pending = (0 until ptrs.size()).map { ptrs.valueAt(it) }.filter { it !== p && it.key?.kind == KeyKind.CHAR && !it.accent }
+            .sortedBy { it.down }.joinToString("") { it.key!!.text }
+        val xp = x / s
+        val yp = (y - originPx) / s
+        val chosen = smart.pick(t, letterTargets, xp, yp, pending)
+        p.tap = SmartKeys.Tap(chosen, xp, yp, letterTargets)
+        return if (chosen === t) hit else letterKeys.first { it.first === chosen }.second
     }
 
     /** the delete key edits the search field while the emoji search is open */
@@ -1292,7 +1480,9 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun move(id: Int, x: Float, y: Float) {
+        if (menu.owns(id)) { menu.move(x, y); return }
         if (panel.owns(id)) { panel.move(id, x, y); return }
+        if (clips.owns(id)) { clips.move(y); return }
         val p = ptrs.get(id) ?: return
         if (p.accent) {
             updateAccent(p, x)
@@ -1320,6 +1510,12 @@ class KeyboardView(context: Context) : View(context) {
         val k = p.key ?: return
         if (k.kind == KeyKind.EMOJI || k.kind == KeyKind.MIC || k.kind == KeyKind.LANG) return
         val nk = hitKey(x, y)
+        if (p.tap != null) {
+            // the choice between two keys stands while the finger only trembles; a slide goes to the key it leads to
+            val slop = SLIDE_PT * s
+            if (abs(x - p.downX) < slop && abs(y - p.downY) < slop || nk === k && k === p.hit) return
+            p.tap = null
+        }
         if (nk !== k) {
             // slide to a neighbouring character key: the callout follows the finger
             pressedKeys.remove(k)
@@ -1343,11 +1539,20 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun up(id: Int, x: Float, y: Float, cancel: Boolean) {
+        if (menu.owns(id)) { menu.up(x, y, cancel); return }
         if (panel.owns(id)) { panel.up(id, x, y, cancel, tracker); return }
+        if (translateBar.owns(id)) { translateBar.up(x, y, cancel); return }
+        if (clips.owns(id)) { clips.up(x, y, cancel, tracker); return }
         val p = ptrs.get(id) ?: return
         ptrs.remove(id)
         p.lp?.let { removeCallbacks(it) }
         p.rep?.let { removeCallbacks(it) }
+        if (p.padOffer) {
+            padPressed = false
+            if (!cancel && onPadOffer(y)) listener?.onSuggestionTap(1)
+            invalidate()
+            return
+        }
         if (p.voiceBar) {
             if (!cancel && voice != Voice.OFF && barSlotAt(x, y) >= 0) listener?.onMic()
             invalidate()
@@ -1384,13 +1589,14 @@ class KeyboardView(context: Context) : View(context) {
         }
         if (cancel || k == null) { invalidate(); return }
         when (k.kind) {
-            KeyKind.CHAR -> commitChar(k.insert ?: displayLabel(k), k)
+            KeyKind.CHAR -> commitChar(k.insert ?: displayLabel(k), k, tap = p.tap)
             KeyKind.SPACE -> {
                 if (mode == Mode.SEARCH) panel.type(" ") else listener?.onSpace()
                 if (page == Page.NUMBERS && layout.hasBar) { setPage(Page.ALPHA); listener?.onPageChanged(Page.ALPHA) }
             }
             KeyKind.RETURN -> if (mode == Mode.SEARCH) showLetters() else listener?.onReturn()
             KeyKind.SHIFT -> {
+                if (mode == Mode.LETTERS) smartKeys?.shifted(p.downX / s, (p.downY - originPx) / s)
                 val now = SystemClock.uptimeMillis()
                 val next = when (shift) {
                     Shift.OFF -> if (now - lastShiftTap < DOUBLE_TAP_MS) Shift.LOCK else Shift.ON
@@ -1406,15 +1612,15 @@ class KeyboardView(context: Context) : View(context) {
             KeyKind.TO_ALPHA -> { setPage(Page.ALPHA); listener?.onPageChanged(Page.ALPHA) }
             KeyKind.EMOJI -> listener?.onEmoji()
             KeyKind.MIC -> listener?.onMic()
-            KeyKind.LANG -> if (!p.longFired) listener?.onLanguage(false)
+            KeyKind.LANG -> listener?.onLanguage()
             KeyKind.PAD -> if (k.label != Layouts.PAD_SYMBOLS) listener?.onText(k.label)
             KeyKind.DELETE -> {}
         }
         invalidate()
     }
 
-    private fun commitChar(text: String, key: Key?, smart: Boolean = true) {
-        if (mode == Mode.SEARCH) panel.type(text) else listener?.onText(text, smart)
+    private fun commitChar(text: String, key: Key?, smart: Boolean = true, tap: SmartKeys.Tap? = null) {
+        if (mode == Mode.SEARCH) panel.type(text) else listener?.onText(text, smart, tap)
         if (shift == Shift.ON && text.isNotEmpty() && text[0].isLetter()) {
             shift = Shift.OFF
             listener?.onShiftChanged(Shift.OFF)
@@ -1552,12 +1758,16 @@ class KeyboardView(context: Context) : View(context) {
         }
         ptrs.clear(); pressedKeys.clear(); calloutKey = null; calloutPtr = null; accentKey = null
         barPressed = -1; trackAlpha = 1f
-        panel.reset()
+        panel.reset(); clips.reset(); translateBar.reset(); menu.close()
         invalidate()
     }
 
     companion object {
+        /** height of the strip above a number pad, points */
+        private const val PAD_STRIP = 34f
         const val HEADROOM_PT = 32f
+        /** how far a finger may move on a letter key before it counts as sliding to another */
+        private const val SLIDE_PT = 7f
         /** room above the emoji keyboard for the tallest skin-tone panel (a couple in the search results) */
         const val HEADROOM_EMOJI_PT = 178f
         private const val Color255 = 255
@@ -1565,6 +1775,7 @@ class KeyboardView(context: Context) : View(context) {
         /** relative heights of the voice bar's level meter */
         private val VOICE_BARS = floatArrayOf(0.6f, 1f, 0.8f, 0.5f)
         private const val VOICE_STILL = 0.05f
+        private val FA_LOCALE = java.util.Locale.forLanguageTag("fa-IR-u-nu-arabext")
         private const val VOICE_FRAME_MS = 33L
         private const val SEP_TOP = 13.3f
         private const val SEP_H = 23.4f

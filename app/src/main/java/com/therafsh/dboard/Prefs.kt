@@ -16,6 +16,26 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autocorrect", true)
         set(v) = sp.edit().putBoolean("autocorrect", v).apply()
 
+    /** a touch near the edge of two letter keys types the likelier one, and the keyboard learns how you hit the keys */
+    var smartKeys: Boolean
+        get() = sp.getBoolean("smart_keys", true)
+        set(v) = sp.edit().putBoolean("smart_keys", v).apply()
+
+    /** Persian: "میخواهم", "می خواهم" and "کتاب ها" get their half-space when the word is finished */
+    var halfSpace: Boolean
+        get() = sp.getBoolean("half_space", true)
+        set(v) = sp.edit().putBoolean("half_space", v).apply()
+
+    /** offer the result of a typed sum, and the date for words like "فردا" */
+    var answers: Boolean
+        get() = sp.getBoolean("answers", true)
+        set(v) = sp.edit().putBoolean("answers", v).apply()
+
+    /** offer what a word says in the other language: typed with the wrong layout showing, or Persian in Latin letters */
+    var otherLanguage: Boolean
+        get() = sp.getBoolean("other_language", true)
+        set(v) = sp.edit().putBoolean("other_language", v).apply()
+
     var predictive: Boolean
         get() = sp.getBoolean("predictive", true)
         set(v) = sp.edit().putBoolean("predictive", v).apply()
@@ -53,6 +73,21 @@ class Prefs(context: Context) {
     var sounds: Boolean
         get() = sp.getBoolean("sounds", false)
         set(v) = sp.edit().putBoolean("sounds", v).apply()
+
+    /** copied texts are kept in the keyboard's clipboard history */
+    var clipboardHistory: Boolean
+        get() = sp.getBoolean("clipboard_history", true)
+        set(v) = sp.edit().putBoolean("clipboard_history", v).apply()
+
+    /** offer the code, number or link in what was just copied */
+    var clipOffers: Boolean
+        get() = sp.getBoolean("clip_offers", true)
+        set(v) = sp.edit().putBoolean("clip_offers", v).apply()
+
+    /** the language the translator last wrote in */
+    var translateTo: Lang
+        get() = Lang.of(sp.getString("translate_to", "en"))
+        set(v) = sp.edit().putString("translate_to", v.code).apply()
 
     /** the translucent "Liquid Glass" look (content behind the keyboard shows through, blurred where the device allows) */
     var glass: Boolean

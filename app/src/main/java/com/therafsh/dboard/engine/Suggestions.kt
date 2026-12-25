@@ -15,8 +15,38 @@ class BarContent(
     val pill: Int,
     val autoReplacement: String?,
     val word: String,
+    /** what [autoReplacement] (and the slot [pill]) takes the place of: [word], or "کتاب ها" when it joins two words */
+    val span: String = word,
+    /** the replacement only puts a half-space where it belongs; the letters stay as they were typed */
+    val spacing: Boolean = false,
+    /** what the word says in the other language, and the suggestions that put it (and the words before it) right */
+    val reading: Reading? = null,
+    val swaps: List<Swap> = emptyList(),
+    /** one of the user's own texts, a result or a date: a tap puts it in the place of what was typed for it */
+    val answers: List<Answer> = emptyList(),
 ) {
+    /** with the user's own text [full] for [typed] in the middle; the short word is meant, so nothing corrects it */
+    fun withShortcut(typed: String, full: String): BarContent {
+        val line = full.replace(Regex("\\s+"), " ")
+        val label = if (line.length > SHOWN) line.take(SHOWN).trimEnd() + "…" else line
+        return BarContent(
+            arrayOf(texts[0], label, if (pill == 1) "" else texts[1]), arrayOf(inserts[0], full, if (pill == 1) null else inserts[1]),
+            -1, null, word, word, false, null, emptyList(), listOf(Answer(1, typed, full, label)),
+        )
+    }
+
+    /** with a result in the middle, or a date in the last slot, where it leaves the suggestions for the word alone */
+    fun withAnswer(a: Answer): BarContent {
+        if (swaps.any { it.slot == a.slot }) return this
+        val t = texts.copyOf()
+        val i = inserts.copyOf()
+        t[a.slot] = a.label; i[a.slot] = a.full
+        return BarContent(t, i, pill, autoReplacement, word, span, spacing, reading, swaps, answers.filter { it.slot != a.slot } + a)
+    }
+
     companion object {
+        /** letters of a longer text that fit a slot of the bar */
+        private const val SHOWN = 11
         val EMPTY = BarContent(arrayOf("", "", ""), arrayOfNulls(3), -1, null, "")
     }
 }
@@ -94,6 +124,20 @@ object Suggestions {
         return if (last == null) null else Pair(prev, last)
     }
 
+    /** The word being typed and the words before it as the letter model wants them; null where letters are no ordinary word ("x2", an address). */
+    internal fun letterContext(before: CharSequence, lang: Lang): Triple<String, String?, String?>? {
+        val fa = lang == Lang.FA
+        val word = wordBefore(before, lang)
+        if (word.isEmpty() && before.isNotEmpty() && before.last().let { it.isLetterOrDigit() || it == '@' || it == '/' }) return null
+        val lead = before.subSequence(0, before.length - word.length)
+        if (!fa) return Triple(word, previousWord(lead, lang), null)
+        val (prev, prev2) = contextWords(lead, isSentenceStart(lead))
+        return Triple(word, prev, prev2)
+    }
+
+    /** the last two Persian words of the text, for the n-gram tables */
+    internal fun contextFa(beforeWord: CharSequence) = contextWords(beforeWord, isSentenceStart(beforeWord))
+
     private fun contextWords(beforeWord: CharSequence, sentenceStart: Boolean): Pair<String?, String?> {
         if (sentenceStart) return Pair(Lexicon.START_WORD, null)
         val sp = previousSpan(beforeWord, true) ?: return Pair(null, null)
@@ -151,9 +195,17 @@ object Suggestions {
         predict: Boolean,
         suppressed: String?,
         lang: Lang = Lang.EN,
+        halfSpaces: Boolean = false,
     ): BarContent {
-        if (!predict) return BarContent.EMPTY
         val fa = lang == Lang.FA
+        val hs = fa && halfSpaces && lex != null
+        if (!predict) {
+            // the bar stays empty, but the half-spaces are a setting of their own
+            if (!hs) return BarContent.EMPTY
+            val c = compute(lex, before, false, true, suppressed, lang, true)
+            return if (!c.spacing) BarContent.EMPTY
+            else BarContent(arrayOf("", "", ""), arrayOfNulls(3), -1, c.autoReplacement, c.word, c.span, true)
+        }
         val word = wordBefore(before, lang)
         val sentenceStart = isSentenceStart(before.let { if (word.isEmpty()) it else it.subSequence(0, it.length - word.length) })
 
@@ -163,7 +215,7 @@ object Suggestions {
                 defaults
             } else if (fa) {
                 val (c1, c2) = contextWords(before, sentenceStart)
-                lex.nextWords(c1, 3, c2).toTypedArray()
+                lex.nextWords(c1, 3, c2).map { if (hs) lex.spaced(it) else it }.toTypedArray()
             } else {
                 val prev = previousWord(before, lang)
                 if (prev == null || !lex.hasFollowers(prev)) defaults
@@ -179,10 +231,16 @@ object Suggestions {
         val priorWord = previousWord(beforeWord, lang)
         val (ctx1, ctx2) = if (fa) contextWords(beforeWord, sentenceStart) else Pair(priorWord?.lowercase(Locale.ROOT), null)
         val lower = word.lowercase(Locale.ROOT)
-        val isWord = lex.isWord(word)
+        // "میپیچونم" may be missing from the list and is still a verb, not a slip of another word
+        val spaced = if (hs) lex.spaced(word) else word
+        val isWord = lex.isWord(word) || spaced.startsWith("می$ZWNJ") || spaced.startsWith("نمی$ZWNJ")
         val halfSpaced = fa && word.indexOf(ZWNJ) >= 0
+        fun spell(w: String): String {
+            val typed = if (halfSpaced) restoreZwnj(word, w) else w
+            return if (hs) lex.spaced(typed) else typed
+        }
         fun typedSpelling(l: List<Candidate>) =
-            if (halfSpaced) l.map { Candidate(restoreZwnj(word, it.word), it.score, it.freq, it.correction) } else l
+            if (halfSpaced || hs) l.map { Candidate(spell(it.word), it.score, it.freq, it.correction) } else l
         val completions = typedSpelling(lex.completions(word, 3, ctx1, sentenceStart, ctx2))
         // a lone "i" and apostrophe-less contractions are fixed even though "i"/"cant" are words
         val contraction = if (fa) null else Lexicon.CONTRACTIONS[lower]?.takeIf { !it.equals(word, ignoreCase = false) }
@@ -204,6 +262,18 @@ object Suggestions {
         }
         if (suppressed != null && suppressed.equals(word, ignoreCase = true)) pillWord = null
 
+        // a missing half-space: inside the word, or where a space stands between it and the word before
+        var span = word
+        var spacing = false
+        if (hs) {
+            val join = joinBefore(lex, beforeWord, word)
+            if (join != null && join.first != suppressed && !lex.keptPlain(join.first)) {
+                span = join.first; pillWord = join.second; spacing = true
+            } else if (pillWord == null && spaced != word && word != suppressed && !lex.keptPlain(word)) {
+                pillWord = spaced; spacing = true
+            }
+        }
+
         val slotWords = ArrayList<String>(2)
         if (pillWord != null) {
             slotWords += pillWord
@@ -217,7 +287,15 @@ object Suggestions {
         val show: (String) -> String = if (fa) { w -> w } else ::display
         val texts = arrayOf(literal, cased.getOrElse(0) { "" }.let(show), cased.getOrElse(1) { "" }.let(show))
         val inserts = arrayOf<String?>(word, cased.getOrNull(0), cased.getOrNull(1))
-        val auto = if (pillWord != null && autocorrect) matchCase(word, pillWord) else null
-        return BarContent(texts, inserts, if (auto != null) 1 else -1, auto, word)
+        val auto = if (pillWord != null && (autocorrect || spacing)) matchCase(word, pillWord) else null
+        return BarContent(texts, inserts, if (auto != null) 1 else -1, auto, word, span, spacing)
+    }
+
+    /** (Persian) When [word] belongs to the word before it, one space earlier: what stands there now, and the one word it ought to be. */
+    fun joinBefore(lex: Lexicon, beforeWord: CharSequence, word: String): Pair<String, String>? {
+        if (!beforeWord.endsWith(" ")) return null
+        val prev = wordBefore(beforeWord.subSequence(0, beforeWord.length - 1), Lang.FA)
+        if (prev.isEmpty()) return null
+        return lex.joined(prev, word)?.let { Pair("$prev $word", it) }
     }
 }

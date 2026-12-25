@@ -15,8 +15,8 @@ import java.util.zip.ZipInputStream
  * The on-device speech models (Vosk, Apache 2.0): `vosk-model-small-fa-0.42` for Persian, as in the Rasa app, and
  * `vosk-model-small-en-us-0.15` for English.
  *
- * Each ships zipped in the APK's assets and is unpacked once into `filesDir` on first use; Vosk then needs a real
- * directory to read from. Loading takes a second or two and up to about 300 MB of memory, so it happens when a dictation
+ * They are not in the APK: [ModelDownload] fetches a language's zip when the user asks for it, and it is unpacked into
+ * `filesDir`, as Vosk needs a real directory to read from. Loading takes a second or two and up to about 300 MB of memory, so it happens when a dictation
  * starts, only one language's model is kept, and it is freed after the keyboard has been away for a while ([trim]).
  */
 object SpeechModel {
@@ -28,20 +28,55 @@ object SpeechModel {
 
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "speech-model").apply { isDaemon = true } }
 
-    private class Slot(val name: String) {
-        val asset = "stt/$name.zip"
+    /** where a model comes from, and what the zip must be */
+    class Source(val name: String, val zipBytes: Long, val unpackedBytes: Long, val sha256: String) {
+        val url = "https://alphacephei.com/vosk/models/$name.zip"
+        val megabytes = ((zipBytes + 500_000) / 1_000_000).toInt()
+    }
+
+    private class Slot(val source: Source) {
+        val name = source.name
         @Volatile var pending: CompletableFuture<Model>? = null
         /** Dictations using the model now; it is only freed when none is. */
         var users = 0
         var trimWanted = false
     }
 
-    private val slots = mapOf(Lang.FA to Slot("vosk-model-small-fa-0.42"), Lang.EN to Slot("vosk-model-small-en-us-0.15"))
+    private val slots = mapOf(
+        Lang.FA to Slot(
+            Source(
+                "vosk-model-small-fa-0.42", 53_431_220, 101_000_000,
+                "977cb5faa538f3a835ccfd35f5f6d8284b5c450b89c700b9bd4736b66536ad46",
+            ),
+        ),
+        Lang.EN to Slot(
+            Source(
+                "vosk-model-small-en-us-0.15", 41_205_931, 71_000_000,
+                "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+            ),
+        ),
+    )
 
-    /** The app carries a model for this language (else the system's voice input is used). */
-    fun isBundled(context: Context, lang: Lang): Boolean {
-        val asset = slots[lang]?.asset ?: return false
-        return runCatching { context.assets.open(asset).close(); true }.getOrDefault(false)
+    fun source(lang: Lang): Source = slots.getValue(lang).source
+
+    private fun dir(context: Context, slot: Slot) = File(context.filesDir, "stt/${slot.name}")
+
+    /** the model of this language is on the phone */
+    fun isReady(context: Context, lang: Lang): Boolean = File(dir(context, slots.getValue(lang)), READY_MARK).exists()
+
+    /** Unpacks a downloaded zip; blocks. */
+    fun install(context: Context, lang: Lang, zip: File) {
+        val slot = slots.getValue(lang)
+        unpack(zip, slot, dir(context, slot))
+    }
+
+    /** Takes the model off the phone again. */
+    fun delete(context: Context, lang: Lang) {
+        val slot = slots.getValue(lang)
+        val dir = dir(context, slot)
+        File(dir, READY_MARK).delete()
+        trim(slot)
+        worker.execute { if (!File(dir, READY_MARK).exists()) dir.deleteRecursively() }
     }
 
     /**
@@ -90,8 +125,8 @@ object SpeechModel {
     }
 
     private fun load(context: Context, slot: Slot): Model {
-        val dir = File(context.filesDir, "stt/${slot.name}")
-        if (!File(dir, READY_MARK).exists()) unpack(context, slot, dir)
+        val dir = dir(context, slot)
+        check(File(dir, READY_MARK).exists()) { "${slot.name} is not downloaded" }
         LibVosk.setLogLevel(LogLevel.WARNINGS)
         val t0 = System.currentTimeMillis()
         val model = Model(dir.absolutePath)
@@ -99,12 +134,12 @@ object SpeechModel {
         return model
     }
 
-    private fun unpack(context: Context, slot: Slot, dir: File) {
+    private fun unpack(from: File, slot: Slot, dir: File) {
         val t0 = System.currentTimeMillis()
         dir.deleteRecursively()
         dir.mkdirs()
         val root = dir.canonicalPath + File.separator
-        ZipInputStream(context.assets.open(slot.asset).buffered(1 shl 16)).use { zip ->
+        ZipInputStream(from.inputStream().buffered(1 shl 16)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 // Entries are "<model name>/am/final.mdl"…: drop the top folder, and the sample audio in test/.

@@ -6,7 +6,17 @@
     <string name="subtype_fa" translatable="false">فارسی</string>
     <string name="spell_checker_name" translatable="false">dboard spell checker</string>
 
-    <!-- voice typing is Persian only, so these keyboard texts are Persian whatever the phone's language -->
+    <!-- these are in the language of the keys, whatever the phone's is: Persian, and English (_en) -->
+    <string name="voice_offer" translatable="false">دانلود تایپ صوتی فارسی (%d مگابایت)</string>
+    <string name="voice_downloading" translatable="false">در حال دانلود… %d٪</string>
+    <string name="voice_downloaded" translatable="false">تایپ صوتی فارسی آماده است؛ میکروفون را بزنید</string>
+    <string name="voice_download_error" translatable="false">دانلود نشد؛ اینترنت را بررسی کنید و دوباره میکروفون را بزنید</string>
+    <string name="voice_no_space" translatable="false">فضای خالی گوشی برای دانلود تایپ صوتی کافی نیست</string>
+    <string name="voice_offer_en" translatable="false">Download English voice typing (%d MB)</string>
+    <string name="voice_downloading_en" translatable="false">Downloading… %d%%</string>
+    <string name="voice_downloaded_en" translatable="false">English voice typing is ready – tap the microphone</string>
+    <string name="voice_download_error_en" translatable="false">The download failed. Check the connection and tap the microphone again</string>
+    <string name="voice_no_space_en" translatable="false">Not enough free space for voice typing</string>
     <string name="voice_preparing" translatable="false">آماده می‌شود…</string>
     <string name="voice_listening" translatable="false">بگویید، می‌شنوم</string>
     <string name="voice_finishing" translatable="false">دارم می‌نویسم…</string>
@@ -31,4 +41,42 @@
     <string name="emoji_objects">Objects</string>
     <string name="emoji_symbols">Symbols</string>
     <string name="emoji_flags">Flags</string>
+
+    <!-- the held globe key's menu and the clipboard history -->
+    <string name="menu_clipboard">Clipboard</string>
+    <string name="menu_settings">Keyboard settings</string>
+    <string name="menu_change_keyboard">Change keyboard</string>
+    <string name="clipboard_title">Clipboard</string>
+    <string name="clipboard_clear">Clear</string>
+    <string name="clipboard_clear_confirm">Tap again to clear</string>
+    <string name="clipboard_empty">Texts you copy will appear here.</string>
+    <string name="clipboard_off">Clipboard history is off. You can turn it on in the keyboard settings.</string>
+    <string name="clipboard_now">Just now</string>
+
+    <!-- the translator -->
+    <string name="menu_translate">Translate</string>
+    <string name="translate_hint">Type here to translate</string>
+    <string name="translate_offline">No connection to the translator</string>
+    <string name="translate_quota">Today\'s free translations are used up</string>
+    <string name="translate_failed">Could not translate this</string>
+    <string name="translate_too_long">The text is too long</string>
+
+    <!-- text shortcuts -->
+    <string name="menu_shortcuts">Text shortcuts</string>
+    <string name="shortcuts_title">Text shortcuts</string>
+    <string name="shortcuts_about">Type the short word and the bar above the keys offers its full text; tap it to put it in. Delete right after it brings the short word back. The texts stay on this phone. Do not keep passwords here.</string>
+    <string name="shortcuts_add">New shortcut</string>
+    <string name="shortcuts_edit">Edit shortcut</string>
+    <string name="shortcuts_empty">No shortcuts yet. For example: “myaddr” for your address.</string>
+    <string name="shortcuts_trigger">Short word, e.g. myaddr</string>
+    <string name="shortcuts_text">Full text</string>
+    <string name="shortcuts_save">Save</string>
+    <string name="shortcuts_cancel">Cancel</string>
+    <string name="shortcuts_delete">Delete</string>
+    <string name="shortcuts_delete_confirm">Tap again to delete</string>
+    <string name="shortcuts_short">At least two characters</string>
+    <string name="shortcuts_one_word">One word, without spaces</string>
+    <string name="shortcuts_taken">You already have this one</string>
+    <string name="shortcuts_no_text">Write the full text</string>
+    <string name="shortcuts_not_saved">Could not be saved</string>
 </resources>

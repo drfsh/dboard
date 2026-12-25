@@ -56,12 +56,20 @@ class Lexicon private constructor(
     private var userBiSize = 0
     private var userBiDirty = 0
 
+    /** what you typed without a half-space and wanted left that way -> how often you said so */
+    private val plain = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val plainKey = "plain_" + lang.code
+
     private fun userSnapshot(): List<Map.Entry<String, Int>> = synchronized(user) { user.entries.map { java.util.AbstractMap.SimpleEntry(it.key, it.value) } }
 
     init {
         prefs.getString(userKey, "")?.split(';')?.forEach {
             val p = it.split(':')
             if (p.size == 2) p[1].toIntOrNull()?.let { n -> val k = norm(p[0]); user[k] = maxOf(user[k] ?: 0, n) }
+        }
+        prefs.getString(plainKey, "")?.split(';')?.forEach {
+            val p = it.split(':')
+            if (p.size == 2) p[1].toIntOrNull()?.let { n -> plain[p[0]] = n }
         }
         if (!en) prefs.getString(userBiKey, "")?.split(';')?.forEach {
             val p = it.split(':')
@@ -72,6 +80,73 @@ class Lexicon private constructor(
                 userBiSize++
             }
         }
+    }
+
+    // ---- the next letter (for SmartKeys) ----------------------------------------------------------------------------------
+    private val letters by lazy { LetterModel(words, sorted, pUni).also { m -> prefs.getString(ownKey, null)?.let(m::loadOwn) } }
+    private val ownKey = "own_words_" + lang.code
+
+    /** How likely each of [next] follows the text [before] the cursor; null where that text is no ordinary word. */
+    fun nextLetters(before: CharSequence, next: CharArray): DoubleArray? {
+        val (word, prev, prev2) = Suggestions.letterContext(before, lang) ?: return null
+        val prefix = norm(word)
+        if (en) {
+            val follow = prev?.let { bigrams[norm(it)] } ?: return letters.next(prefix, next, null, 0f)
+            // the table has the likeliest followers in order, without counts
+            var total = 0.0
+            for (i in follow.indices) total += 1.0 / (i + 2)
+            return letters.next(prefix, next, { p ->
+                var m = 0.0
+                for (i in follow.indices) if (follow[i].startsWith(p)) m += 1.0 / (i + 2)
+                m / total
+            }, 0.25f)
+        }
+        val q = query(prev, prev2) ?: return letters.next(prefix, next, null, 0f)
+        val mine = q.mine?.values?.sum() ?: 0
+        // pairs of words of your own: a few of them count as much as the table
+        val lm = if (mine > 0) 0.5 * mine / (mine + 3) else 0.0
+        val lt = (q.l2 + q.l3).toDouble()
+        val trust = lt + (1 - lt) * lm
+        if (trust <= 0) return letters.next(prefix, next, null, 0f)
+        return letters.next(prefix, next, { p ->
+            var m = 0.0
+            for ((f, l) in arrayOf(q.f2 to q.l2, q.f3 to q.l3)) if (f != null) {
+                for (i in 0 until f.size) { val id = f.idAt(i); if (id < words.size && words[id].startsWith(p)) m += f.probAt(i) * l.toDouble() }
+            }
+            m *= 1 - lm
+            if (mine > 0) for ((w, n) in q.mine!!) if (w.startsWith(p)) m += lm * n / mine
+            m / trust
+        }, trust.toFloat())
+    }
+
+    // ---- half-spaces ------------------------------------------------------------------------------------------------------
+    private val halfSpace = if (en) null else HalfSpace(::freqOf)
+
+    /** (Persian) [w] with the half-space it takes, or as it is */
+    fun spaced(w: String): String = halfSpace?.word(w) ?: w
+
+    /** (Persian) the one word that "[prev] [w]" ought to be, null when they are two */
+    fun joined(prev: String, w: String): String? = halfSpace?.join(prev, w)
+
+    fun keptPlain(typed: String) = (plain[typed] ?: 0) >= 2
+
+    /** You took back the half-space put into [typed]; the second time, or when you [chose] the plain spelling, it stays away. */
+    fun keepPlain(typed: String, chose: Boolean) {
+        if (plain.size >= 500 && !plain.containsKey(typed)) plain.keys.firstOrNull()?.let { plain.remove(it) }
+        plain[typed] = if (chose) 2 else (plain[typed] ?: 0) + 1
+        prefs.edit().putString(plainKey, plain.entries.joinToString(";") { "${it.key}:${it.value}" }).apply()
+    }
+
+    /** you completed the word [w] ([by] = -1: and took it back) */
+    fun noteWord(w: String, by: Int = 1) = letters.note(norm(w), by)
+
+    /** Forgets every word and pair of words learned from your typing. */
+    fun forgetAll() {
+        synchronized(user) { user.clear() }
+        synchronized(userFollow) { userFollow.clear(); userBiSize = 0; userBiDirty = 0 }
+        letters.forget()
+        plain.clear()
+        prefs.edit().remove(plainKey).remove(userKey).remove(userBiKey).remove(ownKey).apply()
     }
 
     /**
@@ -107,6 +182,7 @@ class Lexicon private constructor(
 
     /** writes the pairs you typed since the last time; the keyboard calls it when you leave a field */
     fun flushBigrams() {
+        if (letters.dirty) prefs.edit().putString(ownKey, letters.saveOwn()).apply()
         if (en) return
         val text = synchronized(userFollow) {
             userBiDirty = 0
@@ -123,6 +199,37 @@ class Lexicon private constructor(
     }
 
     fun freqOf(w: String): Float? = index[norm(w)]?.let { freqs[it] }
+
+    // ---- words in the wrong language (see OtherLang) ------------------------------------------------------------------------
+    /** ln of all the counts: freq - [lnTotal] is the ln probability of a word */
+    private val lnTotal: Float = freqs.sumOf { Math.exp(it.toDouble()) }.let { Math.log(it).toFloat() }
+
+    /** ln probability of a listed word (null: not listed; your own words do not count) */
+    fun lnP(w: String): Float? = index[norm(w)]?.let { freqs[it] - lnTotal } ?: if (en && norm(w) in EXTRA) -11f else null
+
+    /** ln of the likeliest thing [w] is in this language: a word, the beginning of one, a word with endings, a slip, or one the list lacks */
+    internal fun evidence(w: String): Float {
+        val n = norm(w)
+        var best = UNLISTED - UNLISTED_LETTER * n.length
+        if (n.length < 2) return maxOf(best, lnP(n) ?: best)
+        lnP(n)?.let { best = maxOf(best, it) }
+        var mass = 0.0
+        var i = lowerBound(n)
+        while (i < sorted.size && words[sorted[i]].startsWith(n)) mass += pUni[sorted[i++]]
+        if (mass > 0) best = maxOf(best, Math.log(mass).toFloat() - 0.5f)
+        if (!en) derivedEvidence(n).let { if (it > NONE) best = maxOf(best, it - lnTotal) }
+        if (en && n in CONTRACTIONS) best = maxOf(best, -6f)
+        for (c in corrections(n, 3)) best = maxOf(best, c.freq - lnTotal - SLIP * editCost(n, c.word))
+        return best
+    }
+
+    private val endings = if (en) null else Reader.Endings(FA_SUFFIXES, FA_SUFFIX_WEIGHT)
+
+    /** Finds this language's words in uncertain letters, after the words [prev] and [prev2]. */
+    internal fun reader(prev: String?, prev2: String?): Reader {
+        val q = if (en) null else query(prev, prev2)
+        return Reader(words, sorted, endings, { !en || target[it] }) { freqs[it] - lnTotal + Tune.cb * boost(q, it) }
+    }
 
     /**
      * (Persian) How likely [w] is a listed word with endings on it – "کتاب" + "ها" + "ی" – or a verb whose sibling with another
@@ -387,6 +494,7 @@ class Lexicon private constructor(
     fun warmUp() {
         val typos = if (en) arrayOf("recieve", "teh", "definately", "becuase", "wrld") else arrayOf("سلم", "ممنوم", "خیلی", "میخام", "چطور")
         val prefixes = if (en) arrayOf("th", "wo", "s") else arrayOf("سل", "می", "ب")
+        nextLetters("", CharArray(1) { 'a' })
         for (w in typos) corrections(w, 3)
         for (w in prefixes) completions(w, 3, null, false)
     }
@@ -461,6 +569,11 @@ class Lexicon private constructor(
     companion object {
         private const val KEY_USER = "user_words"
         private const val ZWNJ = "\u200c"
+
+        /** a word the list lacks: ln of how often that happens, and of each of its letters; what a slip costs beside them */
+        private const val UNLISTED = -4f
+        private const val UNLISTED_LETTER = 2.4f
+        private const val SLIP = 5f
 
         /** the evidence of "no such form" */
         const val NONE = -1000f
@@ -565,6 +678,9 @@ class Lexicon private constructor(
         }
 
         private val instances = arrayOfNulls<Lexicon>(Lang.values().size)
+
+        /** what was learned in the languages that are not loaded */
+        fun clearStored(context: Context) = context.getSharedPreferences("dboard_lexicon", Context.MODE_PRIVATE).edit().clear().apply()
 
         fun peek(lang: Lang = Lang.EN): Lexicon? = instances[lang.ordinal]
 

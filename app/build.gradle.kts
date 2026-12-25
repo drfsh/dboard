@@ -29,10 +29,9 @@ android {
         }
     }
 
-    // The word list ships as a stored (uncompressed) asset so it can be memory-mapped cheaply; the speech model zip is
-    // already compressed.
+    // The word list ships as a stored (uncompressed) asset so it can be memory-mapped cheaply.
     androidResources {
-        noCompress += listOf("bin", "txt", "zip")
+        noCompress += listOf("bin", "txt")
     }
 
     compileOptions {
@@ -48,8 +47,8 @@ android {
 
 // The keyboard itself is plain framework Views + Canvas. The one library is for voice typing, the same as in the Rasa
 // app: Vosk (Kaldi), on the phone; its POM brings JNA's AAR (the native code Vosk loads through). The models it reads,
-// vosk-model-small-fa-0.42 (Persian) and vosk-model-small-en-us-0.15 (English), both Apache 2.0, are in
-// src/main/assets/stt/.
+// vosk-model-small-fa-0.42 (Persian) and vosk-model-small-en-us-0.15 (English), both Apache 2.0, are
+// downloaded from Vosk's site when voice typing is first wanted (stt/ModelDownload.kt).
 dependencies {
     implementation("com.alphacephei:vosk-android:0.3.75")
 }

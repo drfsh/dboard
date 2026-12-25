@@ -30,6 +30,8 @@ import android.widget.Switch
 import android.widget.TextView
 import com.therafsh.dboard.engine.Lexicon
 import com.therafsh.dboard.engine.Suggestions
+import com.therafsh.dboard.stt.ModelDownload
+import com.therafsh.dboard.stt.SpeechModel
 
 /** Setup screen: switch the keyboard on, pick it, try it, and a few preferences. */
 class MainActivity : Activity() {
@@ -195,6 +197,7 @@ class MainActivity : Activity() {
         val voiceBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card() }
         voiceState = TextView(this).apply { textSize = 14f; setTextColor(Color.rgb(60, 60, 67)); setPadding(px(16), px(14), px(16), px(14)) }
         voiceBox.addView(voiceState)
+        for (lang in listOf(Lang.FA, Lang.EN)) voiceBox.addView(modelRow(lang))
         voiceAllow = TextView(this).apply {
             text = "Allow the microphone"
             textSize = 15f
@@ -205,9 +208,98 @@ class MainActivity : Activity() {
         voiceBox.addView(voiceAllow)
         root.addView(voiceBox)
 
+        root.addView(section("Clipboard"))
+        val clipBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card() }
+        clipBox.addView(toggle("Clipboard history", prefs.clipboardHistory) { prefs.clipboardHistory = it })
+        clipBox.addView(TextView(this).apply {
+            text = "Hold the globe key and choose Clipboard to see, pin or delete what you copied. It stays on this phone; " +
+                "texts marked as secret, such as those of password managers, are not kept."
+            textSize = 13f
+            setTextColor(Color.rgb(110, 110, 115))
+            setPadding(px(16), 0, px(16), px(14))
+        })
+        clipBox.addView(toggle("Offer copied codes and numbers", prefs.clipOffers) { prefs.clipOffers = it })
+        clipBox.addView(TextView(this).apply {
+            text = "For three minutes after you copy a text, the bar offers the one-time code, bank card, account or phone number, link or " +
+                "e-mail address in it; number fields show it above the keys. It is found on this phone and needs the clipboard history."
+            textSize = 13f
+            setTextColor(Color.rgb(110, 110, 115))
+            setPadding(px(16), 0, px(16), px(14))
+        })
+        root.addView(clipBox)
+
+        root.addView(section(getString(R.string.shortcuts_title)))
+        root.addView(button("Edit text shortcuts") { startActivity(Intent(this, ShortcutsActivity::class.java)) })
+
+        root.addView(section("Translator"))
+        root.addView(TextView(this).apply {
+            text = "Hold the globe key and choose Translate: what you type above the keys appears in the app in the other language " +
+                "(Persian or English). That text is sent over the internet to MyMemory (mymemory.translated.net), a free service with a " +
+                "daily limit; do not translate passwords or other secrets. Nothing else you type is sent."
+            textSize = 13f
+            setTextColor(Color.rgb(110, 110, 115))
+            background = card()
+            setPadding(px(16), px(14), px(16), px(14))
+        })
+
         root.addView(section("Typing"))
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card() }
         box.addView(toggle("Auto-correction", prefs.autocorrect) { prefs.autocorrect = it })
+        box.addView(toggle("Automatic half-space (Persian)", prefs.halfSpace) { prefs.halfSpace = it })
+        box.addView(TextView(this).apply {
+            text = "Puts in the missing half-space when you finish a word:\n" +
+                "\u2066«میخواهم», «می خواهم» \u2192 «می\u200cخواهم»\u2069\n\u2066«کتاب ها» \u2192 «کتاب\u200cها»\u2069\n" +
+                "Press delete right after it to get back what you typed; do that twice for a word and it is left alone. " +
+                "Search fields are never changed."
+            textDirection = android.view.View.TEXT_DIRECTION_LTR
+            textSize = 13f
+            setTextColor(Color.rgb(110, 110, 115))
+            setPadding(px(16), 0, px(16), px(8))
+        })
+        box.addView(toggle("Language detection", prefs.otherLanguage) { prefs.otherLanguage = it })
+        box.addView(TextView(this).apply {
+            text = "Forgot to switch the language, or wrote Persian in Latin letters? The bar offers what you meant; tap it to replace the text:\n" +
+                "\u2066sghl \u2192 سلام\u2069\n\u2066اثممخ \u2192 hello\u2069\n\u2066salam khobi \u2192 سلام خوبی\u2069\n" +
+                "Nothing is changed unless you tap it, and delete right after it brings your text back. Tap the quoted word to keep a word as it is."
+            textDirection = android.view.View.TEXT_DIRECTION_LTR
+            textSize = 13f
+            setTextColor(Color.rgb(110, 110, 115))
+            setPadding(px(16), 0, px(16), px(8))
+        })
+        box.addView(toggle("Sums and dates", prefs.answers) { prefs.answers = it })
+        box.addView(TextView(this).apply {
+            text = "The bar offers the result of a sum, and the date for a word:\n" +
+                "\u206625000*3 \u2192 75000\u2069\n\u206625000*3= \u2192 25000*3=75000\u2069\n\u2066200000-15% \u2192 170000\u2069\n" +
+                "\u2066فردا \u2192 شنبه ۵ دی\u2069\n\u2066تاریخ \u2192 ۱۴۰۵/۱۰/۰۴\u2069\n" +
+                "Nothing is changed unless you tap it, and delete right after it brings your text back."
+            textDirection = android.view.View.TEXT_DIRECTION_LTR
+            textSize = 13f
+            setTextColor(Color.rgb(110, 110, 115))
+            setPadding(px(16), 0, px(16), px(8))
+        })
+        box.addView(toggle("Smart keys", prefs.smartKeys) { prefs.smartKeys = it })
+        box.addView(TextView(this).apply {
+            text = "When your finger lands near the edge of two letters, the likelier one is typed. The keyboard learns from your own words " +
+                "and from how you hit the keys. What it learns stays on this phone; password fields and incognito pages teach it nothing. " +
+                "Delete a letter and the next touch types exactly the key you hit."
+            textSize = 13f
+            setTextColor(Color.rgb(110, 110, 115))
+            setPadding(px(16), 0, px(16), px(8))
+        })
+        box.addView(TextView(this).apply {
+            text = "Forget what was learned"
+            textSize = 15f
+            setTextColor(Color.rgb(0, 122, 255))
+            setPadding(px(16), px(8), px(16), px(14))
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Forget what was learned?")
+                    .setMessage("Your own words, the words you use together and how you hit the keys are erased, in every language. This cannot be undone.")
+                    .setPositiveButton("Forget") { _, _ -> DboardService.forgetLearned(applicationContext) }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        })
         box.addView(toggle("Predictive text", prefs.predictive) { prefs.predictive = it })
         box.addView(toggle("Auto-capitalisation", prefs.autoCap) { prefs.autoCap = it })
         box.addView(toggle("“.” shortcut (double-tap space)", prefs.doubleSpacePeriod) { prefs.doubleSpacePeriod = it })
@@ -310,8 +402,58 @@ class MainActivity : Activity() {
         if (kind != null) setupPatternPage(kind) else recreate()
     }
 
+    // ---- the speech models ----------------------------------------------------------------------------------------------
+    private val modelStates = HashMap<Lang, Pair<TextView, TextView>>()
+    private val downloads = object : ModelDownload.Listener {
+        override fun onDownloadProgress(lang: Lang) = showModel(lang, null)
+        override fun onDownloadEnd(lang: Lang, failure: ModelDownload.Failure?) = showModel(lang, failure)
+    }
+
+    private fun modelRow(lang: Lang): View {
+        val state = TextView(this).apply { textSize = 15f; setTextColor(Color.BLACK) }
+        val action = TextView(this).apply { textSize = 15f; setTextColor(Color.rgb(0, 122, 255)); setPadding(px(16), px(10), px(16), px(10)) }
+        action.setOnClickListener {
+            when {
+                ModelDownload.percent(lang) != null -> ModelDownload.cancel(lang)
+                SpeechModel.isReady(this, lang) -> SpeechModel.delete(this, lang)
+                else -> ModelDownload.start(this, lang)
+            }
+            showModel(lang, null)
+        }
+        modelStates[lang] = state to action
+        showModel(lang, null)
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16), 0, 0, px(4))
+            addView(state, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(action)
+        }
+    }
+
+    private fun showModel(lang: Lang, failure: ModelDownload.Failure?) {
+        val (state, action) = modelStates[lang] ?: return
+        val name = if (lang == Lang.FA) "Persian" else "English"
+        val percent = ModelDownload.percent(lang)
+        val ready = SpeechModel.isReady(this, lang)
+        state.text = name + when {
+            percent != null -> " – downloading, $percent%"
+            ready -> " – ready"
+            failure == ModelDownload.Failure.SPACE -> " – not enough free space"
+            failure != null -> " – the download failed"
+            else -> " (${SpeechModel.source(lang).megabytes} MB)"
+        }
+        action.text = if (percent != null) "Cancel" else if (ready) "Delete" else "Download"
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ModelDownload.listeners.remove(downloads)
+    }
+
     override fun onResume() {
         super.onResume()
+        ModelDownload.listeners.add(downloads)
+        for (lang in modelStates.keys) showModel(lang, null)
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
         val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
@@ -324,7 +466,7 @@ class MainActivity : Activity() {
         if (::voiceState.isInitialized) {
             val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             voiceState.text = "Tap the microphone on the keyboard and speak, in Persian or English. The words are recognised " +
-                "on this phone (Vosk) and the audio never leaves it. There is no automatic punctuation." +
+                "on this phone (Vosk) and the audio never leaves it. There is no automatic punctuation. Each language is downloaded once from Vosk's site." +
                 if (mic) "" else "\n\nThe microphone is not allowed yet."
             voiceAllow.visibility = if (mic) View.GONE else View.VISIBLE
         }
@@ -396,6 +538,7 @@ class MainActivity : Activity() {
             "url" -> { type = text or InputType.TYPE_TEXT_VARIATION_URI; ime = android.view.inputmethod.EditorInfo.IME_ACTION_GO }
             "websearch" -> { f.privateImeOptions = "dboard.websearch"; ime = android.view.inputmethod.EditorInfo.IME_ACTION_GO }
             "number" -> type = InputType.TYPE_CLASS_NUMBER
+            "pin" -> type = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             "decimal" -> type = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             "phone" -> type = InputType.TYPE_CLASS_PHONE
             "datetime" -> type = InputType.TYPE_CLASS_DATETIME

@@ -2,7 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- voice typing: the audio is recognised on the phone; the app has no internet permission -->
+    <!-- only for the translator (translate/MyMemory.kt) while the user has it open, and for downloading the speech models
+         (stt/ModelDownload.kt) when the user asks for it -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- voice typing: the audio is recognised on the phone -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -23,6 +26,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- the user's ready texts; opened from the setup screen and from the keyboard -->
+        <activity
+            android:name=".ShortcutsActivity"
+            android:exported="false"
+            android:label="@string/shortcuts_title"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- asks for the microphone on behalf of the keyboard -->
         <activity

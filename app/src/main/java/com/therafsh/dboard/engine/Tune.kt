@@ -36,6 +36,18 @@ object Tune {
     @JvmField var dw = 4f
     @JvmField var fb = 0.5f
 
+    // Choosing between neighbouring letter keys (TouchModel), in key widths / row heights: how widely a finger scatters before
+    // yours is known, the part around a key's middle that is always that key, how far off a key may still be chosen, how much
+    // the likelihood of the letters counts, and by how much (ln) a neighbour has to win
+    @JvmField var touchX = 0.24f
+    @JvmField var touchY = 0.2f
+    @JvmField var coreX = 0.25f
+    @JvmField var coreY = 0.27f
+    @JvmField var reachX = 0.8f
+    @JvmField var reachY = 0.78f
+    @JvmField var letters = 1f
+    @JvmField var stay = 1f
+
     fun parse(spec: String) {
         for (kv in spec.split(',')) {
             val p = kv.split('=')
@@ -59,6 +71,14 @@ object Tune {
                 "maxBoost" -> maxBoost = v
                 "dw" -> dw = v
                 "fb" -> fb = v
+                "touchX" -> touchX = v
+                "touchY" -> touchY = v
+                "coreX" -> coreX = v
+                "coreY" -> coreY = v
+                "reachX" -> reachX = v
+                "reachY" -> reachY = v
+                "letters" -> letters = v
+                "stay" -> stay = v
             }
         }
     }

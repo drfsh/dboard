@@ -29,6 +29,16 @@ enum class Icon(val w: Float, val h: Float) {
     ZWNJ(8.2f, 19.3f),
     /** fathatan over a dotted circle (the diacritics key of the Persian number pages) */
     HARAKAT(12.0f, 21.0f),
+    CLIPBOARD(17.0f, 21.0f),
+    /** two arrows, there and back */
+    TRANSLATE(20.0f, 17.0f),
+    /** three sliders */
+    SETTINGS(20.0f, 18.0f),
+    KEYBOARD(22.0f, 15.0f),
+    /** a short line that becomes long ones */
+    SHORTCUTS(20.0f, 17.0f),
+    PIN(13.0f, 20.0f),
+    TRASH(16.0f, 19.0f),
 }
 
 object Icons {
@@ -71,6 +81,13 @@ object Icons {
             Icon.GLOBE -> globe(c)
             Icon.ZWNJ -> zwnj(c)
             Icon.HARAKAT -> harakat(c)
+            Icon.CLIPBOARD -> clipboard(c)
+            Icon.TRANSLATE -> translate(c)
+            Icon.SETTINGS -> settings(c, cutout)
+            Icon.KEYBOARD -> keyboard(c)
+            Icon.SHORTCUTS -> shortcuts(c)
+            Icon.PIN -> pin(c, filled)
+            Icon.TRASH -> trash(c)
         }
         c.restore()
     }
@@ -270,6 +287,67 @@ object Icons {
             c.drawPath(p, stroke)
         }
         stroke.strokeWidth = SW
+    }
+
+    private fun clipboard(c: Canvas) {
+        c.drawRoundRect(RectF(0.9f, 3.0f, 16.1f, 20.1f), 3f, 3f, stroke)
+        c.drawRoundRect(RectF(4.9f, 0.6f, 12.1f, 5.2f), 1.8f, 1.8f, fill)
+        c.drawLine(4.8f, 10.0f, 12.2f, 10.0f, stroke)
+        c.drawLine(4.8f, 14.2f, 9.8f, 14.2f, stroke)
+    }
+
+    private fun translate(c: Canvas) {
+        c.drawLine(0.9f, 4.7f, 18.8f, 4.7f, stroke)
+        c.drawPath(Path().apply { moveTo(15.2f, 0.9f); lineTo(19.1f, 4.7f); lineTo(15.2f, 8.5f) }, stroke)
+        c.drawLine(1.2f, 12.3f, 19.1f, 12.3f, stroke)
+        c.drawPath(Path().apply { moveTo(4.8f, 8.5f); lineTo(0.9f, 12.3f); lineTo(4.8f, 16.1f) }, stroke)
+    }
+
+    private fun shortcuts(c: Canvas) {
+        c.drawLine(0.9f, 2.2f, 7.4f, 2.2f, stroke)
+        for (y in floatArrayOf(8.5f, 14.8f)) c.drawLine(0.9f, y, 19.1f, y, stroke)
+        c.drawLine(12.2f, 2.2f, 19.1f, 2.2f, stroke)
+        c.drawPath(Path().apply { moveTo(16.9f, 0.2f); lineTo(19.1f, 2.2f); lineTo(16.9f, 4.2f) }, stroke)
+    }
+
+    private fun settings(c: Canvas, cutout: Int) {
+        val knobs = floatArrayOf(14f, 6f, 12f)
+        for (i in 0 until 3) {
+            val y = 2.8f + i * 6.2f
+            c.drawLine(0.9f, y, 19.1f, y, stroke)
+            fill.color = cutout
+            c.drawCircle(knobs[i], y, 2.1f, fill)
+            c.drawCircle(knobs[i], y, 2.1f, stroke)
+        }
+    }
+
+    private fun keyboard(c: Canvas) {
+        c.drawRoundRect(RectF(0.9f, 0.9f, 21.1f, 14.1f), 3f, 3f, stroke)
+        for (row in 0..1) for (i in 0 until 5) c.drawCircle(4.6f + i * 3.2f, 4.5f + row * 3.2f, 0.95f, fill)
+        c.drawLine(7.2f, 11.1f, 14.8f, 11.1f, stroke)
+    }
+
+    private fun pin(c: Canvas, filled: Boolean) {
+        val p = Path().apply {
+            moveTo(3.4f, 0.9f); lineTo(9.6f, 0.9f)
+            lineTo(9.0f, 7.2f)
+            lineTo(12.1f, 11.6f); lineTo(0.9f, 11.6f)
+            lineTo(4.0f, 7.2f)
+            close()
+        }
+        if (filled) c.drawPath(p, fill)
+        c.drawPath(p, stroke)
+        c.drawLine(6.5f, 11.6f, 6.5f, 19.1f, stroke)
+    }
+
+    private fun trash(c: Canvas) {
+        c.drawLine(0.9f, 3.7f, 15.1f, 3.7f, stroke)
+        val lid = Path().apply { moveTo(5.2f, 3.5f); lineTo(5.6f, 0.9f); lineTo(10.4f, 0.9f); lineTo(10.8f, 3.5f) }
+        c.drawPath(lid, stroke)
+        val can = Path().apply { moveTo(2.4f, 3.9f); lineTo(3.4f, 18.1f); lineTo(12.6f, 18.1f); lineTo(13.6f, 3.9f) }
+        c.drawPath(can, stroke)
+        c.drawLine(6.3f, 7.6f, 6.6f, 14.4f, stroke)
+        c.drawLine(9.7f, 7.6f, 9.4f, 14.4f, stroke)
     }
 
     private fun zwnj(c: Canvas) {
